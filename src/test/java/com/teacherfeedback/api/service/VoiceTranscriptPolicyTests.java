@@ -41,6 +41,37 @@ class VoiceTranscriptPolicyTests {
     }
 
     @Test
+    void keepsAnnouncedHomeworkDespitePastHomeworkAndCancelledClassroomExercise() {
+        StructuredLesson result = VoiceTranscriptPolicy.apply(
+            "昨天没有作业。这道课堂练习不用做。今天的作业是背U3单词，练习册不用做。还有第12页单选1到5题。",
+            lesson("1. 背U3单词。\n2. 完成第12页单选第1至5题。",
+                "课后作业：背U3单词，完成第12页单选第1至5题。")
+        );
+        assertEquals("1. 背U3单词。\n2. 完成第12页单选第1至5题。", result.homework());
+    }
+
+    @Test
+    void respectsFinalCancellationAndLaterExplicitAssignment() {
+        assertEquals("", VoiceTranscriptPolicy.apply(
+            "今天作业是完成第12页。算了，本节课不布置作业。",
+            lesson("完成第12页。", "课后作业：完成第12页。")
+        ).homework());
+        assertEquals("背U3单词。", VoiceTranscriptPolicy.apply(
+            "今天没有作业。改一下，今天的作业是背U3单词。",
+            lesson("背U3单词。", "课后作业：背U3单词。")
+        ).homework());
+    }
+
+    @Test
+    void keepsHomeworkIntroducedWithoutTodayPrefix() {
+        for (String source : List.of("作业就是背U3单词。", "回去把U3单词背熟。", "这次作业背U3单词。")) {
+            assertEquals("背U3单词。", VoiceTranscriptPolicy.apply(
+                source, lesson("背U3单词。", "课后作业：背U3单词。")
+            ).homework());
+        }
+    }
+
+    @Test
     void removesHomeworkWhenTeacherExplicitlySaysThereIsNone() {
         StructuredLesson result = VoiceTranscriptPolicy.apply(
             "今天复习一般过去时，老师说明本节课没有布置课后作业。",

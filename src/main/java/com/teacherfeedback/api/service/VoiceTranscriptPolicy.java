@@ -10,14 +10,14 @@ import java.util.regex.Pattern;
 final class VoiceTranscriptPolicy {
     private static final Pattern EXPLICIT_HOMEWORK = Pattern.compile(
         "课后作业|家庭作业|回家作业|今天(?:的)?作业|本节(?:课)?(?:的)?作业|"
-            + "本次(?:的)?作业|本周(?:的)?作业|下次课前.{0,16}(?:完成|做完|提交)|"
-            + "回家后?.{0,12}(?:完成|做完)"
+            + "本次(?:的)?作业|这次(?:的)?作业|本周(?:的)?作业|作业(?:就)?是.{0,12}(?:背|做|完成|复习|预习|读|写|记|练|抄)|下次课前.{0,16}(?:完成|做完|提交)|"
+            + "(?:回家后?|回去).{0,20}(?:完成|做完|背熟|背完)"
     );
     private static final Pattern EXPLICIT_NO_HOMEWORK = Pattern.compile(
-        "(?:没有|没|未|无|无需|不用|不需要|不必|未安排|未布置|没有安排|没有布置)"
-            + ".{0,10}(?:课后作业|家庭作业|回家作业|课后练习|作业|练习)"
-            + "|(?:课后作业|家庭作业|回家作业|课后练习|作业|练习)"
-            + ".{0,10}(?:没有|没|无|无需|不用|不需要|不必|未安排|未布置)"
+        "(?:没有|没|未|无|无需|不用|不需要|不必|不)(?:再|另外|额外)?(?:安排|布置)?"
+            + "(?:任何|新的|新|额外的)?(?:课后作业|家庭作业|回家作业|课后练习|作业)"
+            + "|(?:课后作业|家庭作业|回家作业|课后练习|作业)"
+            + "(?:就|都|也)?(?:没有|无|未布置|没布置|不用布置|不需要布置|不布置)"
     );
     private static final Pattern SPEAKER_LABEL = Pattern.compile("\\[说话人\\s*\\d+]");
     private static final Pattern HOMEWORK_FEEDBACK_SENTENCE = Pattern.compile(
@@ -30,9 +30,16 @@ final class VoiceTranscriptPolicy {
 
     // 语音转写缺少明确证据时，移除 AI 推测的作业并降低未分角色结果的可信度。
     static StructuredLesson apply(String sourceText, StructuredLesson lesson) {
-        boolean hasExplicitNoHomework = EXPLICIT_NO_HOMEWORK.matcher(sourceText).find();
-        boolean hasExplicitHomework = !hasExplicitNoHomework
-            && EXPLICIT_HOMEWORK.matcher(sourceText).find();
+        boolean hasExplicitHomework = false;
+        // Scope negation to an assignment clause; old homework and cancelled exercises are not a global veto.
+        for (String clause : SPEAKER_LABEL.matcher(sourceText).replaceAll("").split("[。！？；，,\n]")) {
+            if (clause.matches(".*(?:上次|上节课|昨天|昨日|以前|之前).*(?:作业|练习).*")) continue;
+            if (EXPLICIT_NO_HOMEWORK.matcher(clause).find()) {
+                hasExplicitHomework = false;
+            } else if (EXPLICIT_HOMEWORK.matcher(clause).find()) {
+                hasExplicitHomework = true;
+            }
+        }
         boolean hasSpeakerLabels = SPEAKER_LABEL.matcher(sourceText).find();
         List<String> missingFields = new ArrayList<>(lesson.missingFields());
         List<String> warnings = new ArrayList<>(lesson.warnings());

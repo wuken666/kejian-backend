@@ -44,8 +44,8 @@ public class StudentController {
     }
 
     @GetMapping
-    public List<StudentResponse> findStudents() {
-        return studentService.findStudents();
+    public List<StudentResponse> findStudents(@org.springframework.web.bind.annotation.RequestParam(defaultValue = "false") boolean compact) {
+        return studentService.findStudents(compact);
     }
 
     @PostMapping

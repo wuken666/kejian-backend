@@ -22,10 +22,55 @@ import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
 class StudentServiceTests {
+
+    @Test
+    void batchesStudentListMetadataAndKeepsActualLessonCount() {
+        var students = java.util.stream.LongStream.rangeClosed(1, 20).mapToObj(id -> {
+            var student = new Student(7L, "Student " + id, "Grade 8", "English", "");
+            org.springframework.test.util.ReflectionTestUtils.setField(student, "id", id);
+            return student;
+        }).toList();
+        var ids = students.stream().map(Student::getId).toList();
+        var count = mock(LessonRecordRepository.StudentLessonCount.class);
+        when(count.getStudentId()).thenReturn(1L);
+        when(count.getLessonCount()).thenReturn(40L);
+        var preview = mock(LessonRecordRepository.StudentLessonPreview.class);
+        when(preview.getStudentId()).thenReturn(1L);
+        when(preview.getId()).thenReturn(40L);
+        when(preview.getTitle()).thenReturn("Recent lesson");
+        when(preview.getDate()).thenReturn(LocalDate.of(2026, 11, 30));
+        when(preview.getSummary()).thenReturn("Reviewed grammar");
+        when(studentRepository.findAllByTeacherId(7L)).thenReturn(students);
+        when(lessonRecordRepository.countLessonsByStudentIds(ids)).thenReturn(List.of(count));
+        when(lessonRecordRepository.findRecentPreviewsByStudentIds(ids)).thenReturn(List.of(preview));
+        com.teacherfeedback.api.auth.TeacherContext.set(7L);
+        try {
+            var result = service().findStudents(true);
+            assertEquals(20, result.size());
+            assertEquals(40, result.getFirst().lessonCount());
+            assertEquals(1, result.getFirst().records().size());
+            assertEquals(0, result.get(1).lessonCount());
+            verify(studentRepository, never()).findAll();
+            verify(lessonRecordRepository).countLessonsByStudentIds(ids);
+            verify(lessonRecordRepository).findRecentPreviewsByStudentIds(ids);
+            verify(lessonDraftRepository).findSummariesByStudentIds(ids);
+            verify(feedbackRepository).findLatestSummariesByStudentIds(ids);
+            verify(lessonRecordRepository, never()).findByStudentIdOrderByLessonDateDescIdDesc(any());
+            verify(lessonDraftRepository, never()).findByStudentId(any());
+            verify(feedbackRepository, never()).findFirstByLessonRecordStudentIdOrderByCreatedAtDesc(any());
+        } finally { com.teacherfeedback.api.auth.TeacherContext.clear(); }
+    }
+
+    @Test
+    void emptyStudentListDoesNotQueryHistory() {
+        when(studentRepository.findAll()).thenReturn(List.of());
+        assertEquals(List.of(), service().findStudents(true));
+        verifyNoInteractions(lessonRecordRepository, lessonDraftRepository, feedbackRepository);
+    }
 
     @Test
     void storesFeeAndPreservesOmittedFeeWhileAllowingExplicitClear() {

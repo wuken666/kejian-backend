@@ -129,6 +129,12 @@ public class LessonRecordService {
         Student student = requireStudent(studentId);
         LessonRecord lesson = lessonRecordRepository.findByIdAndStudentId(lessonId, studentId)
             .orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "课堂记录不存在"));
+        boolean changed = !java.util.Objects.equals(lesson.getCourseTitle(), request.courseTitle().strip())
+            || !java.util.Objects.equals(lesson.getDurationMinutes(), request.durationMinutes())
+            || !lesson.getContent().equals(request.content().strip())
+            || !java.util.Objects.toString(lesson.getPerformance(), "").equals(java.util.Objects.toString(request.performance(), "").strip())
+            || !java.util.Objects.toString(lesson.getHomework(), "").equals(java.util.Objects.toString(request.homework(), "").strip())
+            || !lesson.getLessonDate().equals(request.lessonDate());
         lesson.update(
             request.courseTitle(),
             request.durationMinutes(),
@@ -144,6 +150,8 @@ public class LessonRecordService {
             .max(LocalDate::compareTo)
             .orElse(null);
         student.refreshLastLessonDate(latestLessonDate);
+        if (changed) feedbackRepository.findFirstByLessonRecordIdOrderByIdDesc(lessonId)
+            .ifPresent(Feedback::markLessonUpdated);
         return toResponse(lesson);
     }
 
@@ -234,7 +242,8 @@ public class LessonRecordService {
             lesson.getHomework(),
             lesson.getLessonDate(),
             lesson.getCreatedAt(),
-            startTime
+            startTime,
+            lesson.getScheduledLessonId()
         );
     }
 
@@ -248,7 +257,8 @@ public class LessonRecordService {
             feedback.getGenerationSource().name(),
             feedback.getCreatedAt(),
             feedback.getRevisedAt(),
-            feedback.getConfirmedAt()
+            feedback.getConfirmedAt(),
+            feedback.isNeedsUpdate()
         );
     }
 

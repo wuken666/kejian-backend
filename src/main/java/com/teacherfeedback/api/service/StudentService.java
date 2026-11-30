@@ -39,10 +39,33 @@ public class StudentService {
 
     @Transactional(readOnly = true)
     public List<StudentResponse> findStudents() {
+        return findStudents(false);
+    }
+
+    @Transactional(readOnly = true)
+    public List<StudentResponse> findStudents(boolean compact) {
         List<Student> students = TeacherContext.filterTeacherId()
             .map(studentRepository::findAllByTeacherId)
             .orElseGet(studentRepository::findAll);
-        return students.stream().map(this::toResponse).toList();
+        if (students.isEmpty()) return List.of();
+        List<Long> ids = students.stream().map(Student::getId).toList();
+        var counts = lessonRecordRepository.countLessonsByStudentIds(ids).stream().collect(java.util.stream.Collectors.toMap(
+            LessonRecordRepository.StudentLessonCount::getStudentId, LessonRecordRepository.StudentLessonCount::getLessonCount));
+        var drafts = lessonDraftRepository.findSummariesByStudentIds(ids).stream().collect(java.util.stream.Collectors.toMap(
+            LessonDraftRepository.StudentDraftSummary::getStudentId, value -> value));
+        var feedbacks = feedbackRepository.findLatestSummariesByStudentIds(ids).stream().collect(java.util.stream.Collectors.toMap(
+            FeedbackRepository.StudentFeedbackSummary::getStudentId, value -> value));
+        var previews = (compact ? lessonRecordRepository.findRecentPreviewsByStudentIds(ids) : lessonRecordRepository.findPreviewsByStudentIds(ids))
+            .stream().collect(java.util.stream.Collectors.groupingBy(LessonRecordRepository.StudentLessonPreview::getStudentId,
+                java.util.stream.Collectors.mapping(value -> new LessonSummary(value.getId(), value.getTitle(), value.getDate(), value.getSummary()), java.util.stream.Collectors.toList())));
+        return students.stream().map(student -> {
+            var draft = drafts.get(student.getId());
+            var feedback = feedbacks.get(student.getId());
+            return response(student, previews.getOrDefault(student.getId(), List.of()), counts.getOrDefault(student.getId(), 0L),
+                draft == null ? null : draft.getCourseTitle(), draft == null ? null : draft.getUpdatedAt(),
+                feedback == null ? null : feedback.getId(), feedback == null ? null : feedback.getConfirmedAt(),
+                feedback == null ? null : feedback.getRevision(), feedback != null && feedback.getNeedsUpdate());
+        }).toList();
     }
 
     @Transactional
@@ -100,6 +123,15 @@ public class StudentService {
             ))
             .toList();
 
+        return response(student, records, records.size(), draft == null ? null : draft.getCourseTitle(), draft == null ? null : draft.getUpdatedAt(),
+            latestFeedback == null ? null : latestFeedback.getId(), latestFeedback == null ? null : latestFeedback.getConfirmedAt(),
+            latestFeedback == null ? null : latestFeedback.getRevisedAt() == null ? latestFeedback.getCreatedAt() : latestFeedback.getRevisedAt(),
+            latestFeedback != null && latestFeedback.isNeedsUpdate());
+    }
+
+    private StudentResponse response(Student student, List<LessonSummary> records, long lessonCount,
+                                     String draftTitle, java.time.LocalDateTime draftUpdatedAt, Long feedbackId,
+                                     java.time.LocalDateTime confirmedAt, java.time.LocalDateTime revision, boolean needsUpdate) {
         return new StudentResponse(
             student.getId(),
             student.getName(),
@@ -110,13 +142,16 @@ public class StudentService {
             student.getLastLessonDate(),
             student.getUpdatedAt(),
             records,
-            draft == null || draft.getCourseTitle().isBlank() ? null : draft.getCourseTitle(),
-            draft == null ? null : draft.getUpdatedAt(),
-            latestFeedback == null ? null : latestFeedback.getId(),
-            latestFeedback == null ? null : latestFeedback.getConfirmedAt(),
+            draftTitle == null || draftTitle.isBlank() ? null : draftTitle,
+            draftUpdatedAt,
+            feedbackId,
+            confirmedAt,
             student.getAddress(),
             student.isGraduated(),
-            student.getLessonFee()
+            student.getLessonFee(),
+            revision,
+            needsUpdate,
+            lessonCount
         );
     }
 }

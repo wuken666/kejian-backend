@@ -66,6 +66,8 @@ public class FeedbackService {
             .findByIdAndLessonRecordStudentId(feedbackId, studentId)
             .orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "反馈记录不存在"));
         TeacherContext.assertStudentAccess(feedback.getLessonRecord().getStudent());
+        if (feedback.isNeedsUpdate()) throw new ResponseStatusException(
+            org.springframework.http.HttpStatus.CONFLICT, "课堂内容已变更，请更新反馈后再确认");
         feedback.confirm();
         return toResponse(feedback);
     }
@@ -81,13 +83,26 @@ public class FeedbackService {
             .orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "反馈记录不存在"));
         TeacherContext.assertStudentAccess(feedback.getLessonRecord().getStudent());
         LessonRecord lesson = feedback.getLessonRecord();
+        return generate(studentId, lesson, feedback, request);
+    }
+
+    @Transactional
+    public FeedbackResponse generateForLesson(Long studentId, Long lessonId, RegenerateFeedbackRequest request) {
+        TeacherContext.requireStudent(studentRepository, studentId);
+        LessonRecord lesson = lessonRecordRepository.findByIdAndStudentId(lessonId, studentId)
+            .orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "课堂记录不存在"));
+        Feedback feedback = feedbackRepository.findFirstByLessonRecordIdOrderByIdDesc(lessonId).orElse(null);
+        return generate(studentId, lesson, feedback, request);
+    }
+
+    private FeedbackResponse generate(Long studentId, LessonRecord lesson, Feedback feedback, RegenerateFeedbackRequest request) {
         Student student = lesson.getStudent();
         FeedbackPreferences preferences = FeedbackPreferences.fromNullable(
             request.feedbackTone(),
             request.feedbackLength()
         );
         List<LessonRecord> history = lessonRecordRepository
-            .findByStudentIdOrderByLessonDateDescIdDesc(studentId)
+            .findTop3ByStudentIdAndIdNotOrderByLessonDateDescIdDesc(studentId, lesson.getId())
             .stream()
             .filter(record -> !sameLesson(record, lesson))
             .limit(3)
@@ -101,7 +116,8 @@ public class FeedbackService {
         );
         LessonContentQuality.requireGeneratedFeedback(regenerated, lesson.getHomework());
         LessonContentQuality.requireSummarizedFeedback(regenerated, lesson.getContent());
-        feedback.replaceGenerated(regenerated, FeedbackGenerationSource.REGENERATED);
+        if (feedback == null) feedback = feedbackRepository.save(new Feedback(lesson, "PARENT", regenerated));
+        else feedback.replaceGenerated(regenerated, FeedbackGenerationSource.REGENERATED);
         return toResponse(feedback);
     }
 
@@ -130,7 +146,8 @@ public class FeedbackService {
             feedback.getGenerationSource().name(),
             feedback.getCreatedAt(),
             feedback.getRevisedAt(),
-            feedback.getConfirmedAt()
+            feedback.getConfirmedAt(),
+            feedback.isNeedsUpdate()
         );
     }
 }

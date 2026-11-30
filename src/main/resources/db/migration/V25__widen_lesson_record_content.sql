@@ -1,0 +1,1 @@
+ALTER TABLE lesson_records MODIFY COLUMN content MEDIUMTEXT NOT NULL;

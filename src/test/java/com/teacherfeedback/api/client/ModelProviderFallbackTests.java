@@ -17,13 +17,16 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ModelProviderFallbackTests {
     private final ObjectMapper objectMapper = new ObjectMapper();
     private final List<String> requestedPaths = new ArrayList<>();
     private final List<String> requestedModels = new ArrayList<>();
+    private final List<Map<String, Object>> requestedBodies = new ArrayList<>();
     private HttpServer server;
     private int primaryStatus = 200;
+    private boolean feedbackResponse;
 
     @AfterEach
     void stopServer() {
@@ -32,6 +35,29 @@ class ModelProviderFallbackTests {
 
     // CloudBase 的 provider 路径必须完整保留，不能被 Chat Completions 子路径覆盖。
     @Test
+    void boundsHistoricalContextWithoutTruncatingCurrentContentOrHomework() throws Exception {
+        DeepSeekLessonStructuringClient client = startClient("");
+        var student = student();
+        String historicalText = "复习关系代词，完成基础训练。".repeat(5000) + "历史原文末尾标记";
+        var history = new com.teacherfeedback.api.model.LessonRecord(student, "定语从句复习", 60,
+            historicalText, "需要加强长句分析。".repeat(1000), "旧作业", java.time.LocalDate.of(2026, 11, 20));
+        String source = "今天复习阅读理解。".repeat(200) + "本节课堂原文末尾标记";
+        String homework = "背U3单词，完成第12页1至5题。".repeat(60) + "最后补充：第99页第8题，下次课检查。";
+        var current = new com.teacherfeedback.api.model.LessonRecord(student, "阅读训练", 60, source, "课堂参与积极", homework,
+            java.time.LocalDate.of(2026, 11, 30));
+        feedbackResponse = true;
+        client.generateFeedback(student, current, List.of(history, history, history), preferences());
+        String messages = objectMapper.writeValueAsString(requestedBodies.getFirst().get("messages"));
+        assertTrue(messages.contains(source));
+        assertTrue(messages.contains(homework));
+        assertTrue(messages.contains("历史内容摘要"));
+        org.junit.jupiter.api.Assertions.assertFalse(messages.contains("历史原文末尾标记"));
+        assertTrue(messages.length() < source.length() + homework.length() + 7000);
+        assertEquals(historicalText, history.getContent());
+        assertEquals(1, requestedBodies.size());
+    }
+
+    @Test
     void preservesCloudBaseGatewayPath() throws Exception {
         DeepSeekLessonStructuringClient client = startClient("");
 
@@ -39,6 +65,22 @@ class ModelProviderFallbackTests {
 
         assertEquals(List.of("/v1/ai/cloudbase/chat/completions"), requestedPaths);
         assertEquals(List.of("primary-model"), requestedModels);
+    }
+
+    // 主模型被限流时允许切换到同一提供方下的兜底模型。
+    @Test
+    void includesExplicitSpokenHomeworkRulesAndSourceInModelRequest() throws Exception {
+        DeepSeekLessonStructuringClient client = startClient("");
+        String source = "今天的作业是背U3单词。还有练习册第12页单选1到5题，下次课检查。";
+        client.structure(student(), source, List.of(), preferences());
+
+        String messages = objectMapper.writeValueAsString(requestedBodies.getFirst().get("messages"));
+        assertTrue(messages.contains("今天的作业是"));
+        assertTrue(messages.contains("跨录音分片"));
+        assertTrue(messages.contains("最后明确安排为准"));
+        assertTrue(messages.contains("missingFields 不得再包含 homework"));
+        assertTrue(messages.contains("feedbackDraft 必须用"));
+        assertTrue(messages.contains(source));
     }
 
     // 主模型被限流时允许切换到同一提供方下的兜底模型。
@@ -92,6 +134,7 @@ class ModelProviderFallbackTests {
     private void handleModelRequest(HttpExchange exchange) throws IOException {
         requestedPaths.add(exchange.getRequestURI().getPath());
         Map<String, Object> request = objectMapper.readValue(exchange.getRequestBody().readAllBytes(), Map.class);
+        requestedBodies.add(request);
         String model = String.valueOf(request.get("model"));
         requestedModels.add(model);
         int status = "primary-model".equals(model) ? primaryStatus : 200;
@@ -104,6 +147,8 @@ class ModelProviderFallbackTests {
 
     // 返回可被现有结构化解析器读取的最小合法课堂结果。
     private byte[] successBody() throws IOException {
+        if (feedbackResponse) return objectMapper.writeValueAsString(Map.of("choices", List.of(Map.of("message",
+            Map.of("content", objectMapper.writeValueAsString(Map.of("feedback", "课堂内容：复习阅读理解。"))))))).getBytes(StandardCharsets.UTF_8);
         String content = objectMapper.writeValueAsString(Map.ofEntries(
             Map.entry("courseTitle", "英语课堂"),
             Map.entry("durationMinutes", 60),

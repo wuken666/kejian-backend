@@ -365,7 +365,13 @@ class LessonRecordServiceTests {
         when(lessonRecordRepository.findByStudentIdOrderByLessonDateDescIdDesc(1L))
             .thenReturn(List.of(other, edited));
 
+        Feedback oldFeedback = new Feedback(edited, "PARENT", "旧反馈");
+        oldFeedback.confirm();
+        when(feedbackRepository.findFirstByLessonRecordIdOrderByIdDesc(9L)).thenReturn(Optional.of(oldFeedback));
         LessonResponse response = service().updateLesson(1L, 9L, request);
+
+        org.junit.jupiter.api.Assertions.assertTrue(oldFeedback.isNeedsUpdate());
+        org.junit.jupiter.api.Assertions.assertNull(oldFeedback.getConfirmedAt());
 
         assertEquals("修正后的课堂主题", response.courseTitle());
         assertEquals(75, response.durationMinutes());

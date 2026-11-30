@@ -45,6 +45,13 @@ public class Feedback {
     @Column(name = "confirmed_at")
     private LocalDateTime confirmedAt;
 
+    @Column(name = "needs_update", nullable = false)
+    private boolean needsUpdate;
+
+    @jakarta.persistence.Version
+    @Column(name = "row_version", nullable = false)
+    private long rowVersion;
+
     protected Feedback() {
     }
 
@@ -70,6 +77,7 @@ public class Feedback {
         this.generationSource = FeedbackGenerationSource.MANUAL;
         this.revisedAt = LocalDateTime.now();
         this.confirmedAt = this.revisedAt;
+        this.needsUpdate = false;
     }
 
     public void replaceGenerated(
@@ -79,6 +87,12 @@ public class Feedback {
         this.content = generatedContent.strip();
         this.generationSource = generationSource;
         this.revisedAt = LocalDateTime.now();
+        this.confirmedAt = null;
+        this.needsUpdate = false;
+    }
+
+    public void markLessonUpdated() {
+        this.needsUpdate = true;
         this.confirmedAt = null;
     }
 
@@ -94,4 +108,5 @@ public class Feedback {
     public LocalDateTime getCreatedAt() { return createdAt; }
     public LocalDateTime getRevisedAt() { return revisedAt; }
     public LocalDateTime getConfirmedAt() { return confirmedAt; }
+    public boolean isNeedsUpdate() { return needsUpdate; }
 }

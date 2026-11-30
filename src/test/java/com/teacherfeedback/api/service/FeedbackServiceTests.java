@@ -42,6 +42,35 @@ class FeedbackServiceTests {
     private LessonStructuringClient lessonStructuringClient;
 
     @Test
+    void changedLessonCannotConfirmOldFeedbackUntilRevised() {
+        Feedback feedback = feedback();
+        feedback.confirm();
+        feedback.markLessonUpdated();
+        when(feedbackRepository.findByIdAndLessonRecordStudentId(8L, 2L)).thenReturn(Optional.of(feedback));
+        assertNull(feedback.getConfirmedAt());
+        assertThrows(ResponseStatusException.class, () -> service().confirmFeedback(2L, 8L));
+        FeedbackResponse response = service().updateFeedback(2L, 8L, new UpdateFeedbackRequest("已按新课堂内容核对"));
+        org.junit.jupiter.api.Assertions.assertFalse(response.needsUpdate());
+        assertNotNull(response.confirmedAt());
+    }
+
+    @Test
+    void generatesMissingFeedbackWithoutCreatingAnotherLesson() {
+        LessonRecord lesson = feedback().getLessonRecord();
+        when(studentRepository.findById(2L)).thenReturn(Optional.of(lesson.getStudent()));
+        when(lessonRecordRepository.findByIdAndStudentId(9L, 2L)).thenReturn(Optional.of(lesson));
+        when(lessonRecordRepository.findTop3ByStudentIdAndIdNotOrderByLessonDateDescIdDesc(2L, lesson.getId())).thenReturn(List.of(lesson));
+        when(lessonStructuringClient.generateFeedback(lesson.getStudent(), lesson, List.of(), FeedbackPreferences.fromNullable(null, null)))
+            .thenReturn("课堂内容：复习关系代词。课后作业：完成练习册第12页。");
+        when(feedbackRepository.save(org.mockito.ArgumentMatchers.any())).thenAnswer(call -> call.getArgument(0));
+        FeedbackResponse response = service().generateForLesson(2L, 9L, new RegenerateFeedbackRequest(null, null));
+        assertNotNull(response.content());
+        assertNull(response.confirmedAt());
+        verify(lessonRecordRepository, org.mockito.Mockito.never()).save(org.mockito.ArgumentMatchers.any());
+        verify(feedbackRepository).save(org.mockito.ArgumentMatchers.any());
+    }
+
+    @Test
     void revisesFeedbackOwnedByStudent() {
         Feedback feedback = feedback();
         when(feedbackRepository.findByIdAndLessonRecordStudentId(8L, 2L))
@@ -114,7 +143,7 @@ class FeedbackServiceTests {
         FeedbackPreferences preferences = new FeedbackPreferences("encouraging", "brief");
         when(feedbackRepository.findByIdAndLessonRecordStudentId(8L, 2L))
             .thenReturn(Optional.of(feedback));
-        when(lessonRecordRepository.findByStudentIdOrderByLessonDateDescIdDesc(2L))
+        when(lessonRecordRepository.findTop3ByStudentIdAndIdNotOrderByLessonDateDescIdDesc(2L, currentLesson.getId()))
             .thenReturn(List.of(currentLesson, previousLesson));
         when(lessonStructuringClient.generateFeedback(
             student,
@@ -151,7 +180,7 @@ class FeedbackServiceTests {
             feedback.confirm();
             when(feedbackRepository.findByIdAndLessonRecordStudentId(8L, 2L))
                 .thenReturn(Optional.of(feedback));
-            when(lessonRecordRepository.findByStudentIdOrderByLessonDateDescIdDesc(2L))
+            when(lessonRecordRepository.findTop3ByStudentIdAndIdNotOrderByLessonDateDescIdDesc(2L, lesson.getId()))
                 .thenReturn(List.of(lesson));
             when(lessonStructuringClient.generateFeedback(student, lesson, List.of(),
                 FeedbackPreferences.fromNullable(null, null))).thenReturn(aiContent);
@@ -169,7 +198,7 @@ class FeedbackServiceTests {
         LessonRecord lesson = feedback.getLessonRecord();
         when(feedbackRepository.findByIdAndLessonRecordStudentId(8L, 2L))
             .thenReturn(Optional.of(feedback));
-        when(lessonRecordRepository.findByStudentIdOrderByLessonDateDescIdDesc(2L))
+        when(lessonRecordRepository.findTop3ByStudentIdAndIdNotOrderByLessonDateDescIdDesc(2L, lesson.getId()))
             .thenReturn(List.of(lesson));
         when(lessonStructuringClient.generateFeedback(
             lesson.getStudent(),

@@ -26,7 +26,7 @@ import static org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE;
 public class DeepSeekLessonStructuringClient implements LessonStructuringClient {
     private static final Logger log = LoggerFactory.getLogger(DeepSeekLessonStructuringClient.class);
     private static final String SYSTEM_PROMPT = """
-        你是独立教师的课后记录助手。请把聊天截图 OCR 文字或老师粘贴的聊天文字整理成课堂记录，
+        你是独立教师的课后记录助手。请把课堂录音转写、聊天截图 OCR 文字或老师粘贴的文字整理成课堂记录，
         并生成一份可直接发给家长的中文反馈。
         只使用输入中明确出现的信息，不得虚构知识点、表现、分数或作业。
         输入可能包含多张按选择顺序排列的截图。请合并上下文并去除截图重叠造成的重复内容，
@@ -39,6 +39,19 @@ public class DeepSeekLessonStructuringClient implements LessonStructuringClient 
         content 要完整保留本节出现的重要知识点，再用高层短语或类别压缩表达；不要为了简短只留下 1 到 3 个知识点，也不要写阅读文章情节、题目逐题细节、例句、答案过程或老师的讲解流水账。
         performance 只写学生整体掌握情况、课堂参与状态和有明确证据支持的薄弱点；薄弱点最多 1 到 3 个，没有证据就不要硬说，不要复述对话、按时间记录过程或堆叠零散细节。
         homework 只能提取老师已经明确、最终布置的课后任务，不能根据薄弱点自行推荐或生成练习。
+        作业提取是必查项：通读整段输入，尤其检查收尾部分，不得因作业只说了一次、没有标题或未分师生角色而漏掉。
+        老师明确说“今天的作业是……”“今天作业是……”“作业就是……”“这次作业……”
+        “回去把……做完/背熟”“下次课前完成……”时，后续明确布置的任务必须写入 homework；
+        这里的“明确”指已经布置，不要求老师再说一次“确认作业”，也不要求精确出现上述固定句式。
+        作业可能跨句、跨录音分片或被学生插话打断，要结合上下文收齐“第一、第二、还有、另外”等追加任务；
+        同一任务去重，逐项换行，完整保留单元、页码、题号、数量、背诵范围、提交方式和截止时间，不补原文没有的细节。
+        区分旧作业检查、课堂当场练习和本次新布置的作业；老师明确更正或取消时，以最后明确安排为准；
+        只取消某一项时仅移除该项，不能把其他已布置任务一起清空。“上次没布置作业”不能否定今天的新作业。
+        示例：老师说“今天的作业是，第一背 U3 单词。还有练习册第12页，单选1到5题，下次课检查。”
+        homework 应为“1. 背诵 U3 单词。\n2. 完成练习册第12页单选第1至5题，下次课检查。”，feedbackDraft 也必须包含这两项。
+        示例：“今天作业就是背 U3 单词，练习册不用做。”仅提取“背诵 U3 单词”，不提取已取消的练习册。
+        已提取到明确作业时，missingFields 不得再包含 homework；feedbackDraft 必须用“课后作业：”单列全部作业，
+        不得把它们只放在 content，也不得在压缩反馈时省略。
         “可以加一些……吗”“要不要……”“建议……”等讨论、提议或未确认安排不属于已布置作业。
         没有明确最终作业时，homework 必须为空字符串，missingFields 必须包含 homework，
         feedbackDraft 也不得出现课后作业、课后练习或请家长督促等内容。
@@ -89,6 +102,8 @@ public class DeepSeekLessonStructuringClient implements LessonStructuringClient 
         删除口头语、师生逐句对话、重复解释、寒暄和未确认的未来安排；同一知识点合并为一项，通常每项一至两句。
         例如“那我们然后复习定语从句哈，再做阅读，阅读错了1题”应归纳为“1. 复习定语从句。\n2. 阅读训练，错1题。”
         作业只以独立的“课后练习”字段为准，不从课堂转写或历史记录中补写；字段为空时也不写“本节无作业”。
+        “课后练习”字段已有具体任务时，必须将其中每项写入“课后作业：”段落，不能因篇幅简短或任务看似重复课堂内容而省略；
+        保留每项的单元、页码、题号、数量、背诵范围、提交方式和截止时间，不新增任务或扩大范围。
         学生表现只保留整体掌握情况、参与状态和有明确证据支持的薄弱点；薄弱点最多 1 到 3 个，没有证据就不要硬说，不要复述课堂对话或堆叠零散细节。
         只有输入的“课后练习”字段非空时才能写入作业；字段为空时不得推荐、补写或暗示任何课后任务，
         也不得出现“请家长督促”等作业相关表达。
@@ -353,16 +368,28 @@ public class DeepSeekLessonStructuringClient implements LessonStructuringClient 
     private String formatHistory(List<LessonRecord> recentLessons) {
         if (recentLessons.isEmpty()) return "无";
         StringBuilder context = new StringBuilder();
-        for (int index = 0; index < recentLessons.size(); index++) {
+        for (int index = 0; index < Math.min(3, recentLessons.size()); index++) {
             LessonRecord lesson = recentLessons.get(index);
             if (!context.isEmpty()) context.append('\n');
             context.append(index + 1)
                 .append(". 日期：").append(lesson.getLessonDate())
-                .append("；主题：").append(lesson.getCourseTitle())
-                .append("；内容：").append(lesson.getContent())
-                .append("；表现：").append(lesson.getPerformance());
+                .append("；主题：").append(historyExcerpt(lesson.getCourseTitle(), 120))
+                .append("；历史内容摘要：").append(historyExcerpt(lesson.getContent(), 600))
+                .append("；已记录表现：").append(historyExcerpt(lesson.getPerformance(), 240));
         }
         return context.toString();
+    }
+
+    private String historyExcerpt(String source, int limit) {
+        if (source == null || source.isBlank()) return "未记录";
+        String text = source.strip();
+        if (text.codePointCount(0, text.length()) <= limit) return text;
+        int end = text.offsetByCodePoints(0, limit);
+        int boundary = -1;
+        for (int index = 0; index < end; index++) {
+            if ("。！？；\n.!?;".indexOf(text.charAt(index)) >= 0) boundary = index + 1;
+        }
+        return text.substring(0, boundary > end / 2 ? boundary : end) + "（历史节选，原文已保留）";
     }
 
     private String formatGrowthHistory(List<LessonRecord> lessons) {

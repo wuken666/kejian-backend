@@ -100,6 +100,13 @@ public final class TeacherFeedbackDtos {
     ) {
     }
 
+    public record GenerateLessonFeedbackRequest(
+        @NotBlank @Size(max = 80) String requestId,
+        @Pattern(regexp = "professional|encouraging|direct") String feedbackTone,
+        @Pattern(regexp = "brief|standard|detailed") String feedbackLength
+    ) {
+    }
+
     public record SaveLessonDraftRequest(
         @Size(max = 120) String courseTitle,
         @Min(15) @Max(360) Integer durationMinutes,
@@ -193,7 +200,10 @@ public final class TeacherFeedbackDtos {
         LocalDateTime latestFeedbackConfirmedAt,
         String address,
         boolean graduated,
-        BigDecimal lessonFee
+        BigDecimal lessonFee,
+        LocalDateTime latestFeedbackRevision,
+        boolean latestFeedbackNeedsUpdate,
+        long lessonCount
     ) {
     }
 
@@ -207,7 +217,8 @@ public final class TeacherFeedbackDtos {
         String homework,
         LocalDate lessonDate,
         LocalDateTime createdAt,
-        java.time.LocalTime startTime
+        java.time.LocalTime startTime,
+        Long scheduledLessonId
     ) {
     }
 
@@ -219,7 +230,8 @@ public final class TeacherFeedbackDtos {
         String generationSource,
         LocalDateTime createdAt,
         LocalDateTime revisedAt,
-        LocalDateTime confirmedAt
+        LocalDateTime confirmedAt,
+        boolean needsUpdate
     ) {
     }
 
