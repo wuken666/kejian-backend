@@ -119,8 +119,8 @@ public class LessonSession {
     // 记录客户端实际采集时长，只允许递增，避免迟到的心跳覆盖更新的录音进度。
     public void reportClientCapturedSeconds(Integer capturedSeconds) {
         if (capturedSeconds == null) return;
-        int normalizedSeconds = Math.max(0, capturedSeconds);
-        if (clientCapturedSeconds == null || normalizedSeconds > clientCapturedSeconds) {
+        int normalizedSeconds = Math.min(7200, Math.max(0, capturedSeconds));
+        if (clientCapturedSeconds == null || clientCapturedSeconds > 7200 || normalizedSeconds > clientCapturedSeconds) {
             clientCapturedSeconds = normalizedSeconds;
         }
     }

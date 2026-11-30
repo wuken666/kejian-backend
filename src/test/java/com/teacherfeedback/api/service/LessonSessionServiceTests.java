@@ -52,6 +52,21 @@ class LessonSessionServiceTests {
     private TemporaryLessonAudioStorage audioStorage;
 
     @Test
+    void reachedRecordingLimitCannotResumeOrAppendAndKeepsSavedAudio() {
+        LessonSession session = new LessonSession(new Student("Limit test", "Grade 8", "English", ""), "English");
+        assignId(session, 18L);
+        session.pause();
+        when(lessonSessionRepository.findById(18L)).thenReturn(Optional.of(session));
+        when(lessonSessionSegmentRepository.findByLessonSessionIdOrderBySequenceNumberAsc(18L))
+            .thenReturn(List.of(new LessonSessionSegment(session, "existing", 0, 7230, "Saved transcript")));
+        assertThrows(ResponseStatusException.class, () -> service().resume(18L));
+        assertThrows(ResponseStatusException.class, () -> service().appendSegment(18L,
+            new AppendLessonSessionSegmentRequest("next", 1, 30, "New text")));
+        verify(audioStorage, never()).deleteSession(any());
+        verify(lessonSessionSegmentRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
     void restoresTheLatestUnfinishedLessonSession() {
         Student student = new Student("小雨", "初二", "英语", "巩固语法");
         LessonSession session = new LessonSession(student, "暑假英语课");

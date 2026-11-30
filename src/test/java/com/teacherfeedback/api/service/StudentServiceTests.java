@@ -28,6 +28,40 @@ import static org.mockito.Mockito.*;
 class StudentServiceTests {
 
     @Test
+    void storesBirthdayAndPreservesOmittedValueWhileAllowingExplicitClear() {
+        when(studentRepository.save(any(Student.class))).thenAnswer(call -> call.getArgument(0));
+        LocalDate birthday = LocalDate.of(2014, 12, 15);
+        var created = service().createStudent(new com.teacherfeedback.api.dto.TeacherFeedbackDtos.CreateStudentRequest(
+            "Birthday student", "Grade 8", "English", "", "", null, birthday));
+        assertEquals(birthday, created.birthday());
+        Student student = new Student("Birthday student", "Grade 8", "English", "");
+        student.setBirthday(birthday);
+        when(studentRepository.findById(2L)).thenReturn(Optional.of(student));
+        assertEquals(birthday, service().updateStudent(2L,
+            new UpdateStudentRequest("Birthday student", "Grade 8", "English", "")).birthday());
+        LocalDate changed = birthday.plusDays(1);
+        assertEquals(changed, service().updateStudent(2L,
+            new UpdateStudentRequest("Birthday student", "Grade 8", "English", "", "", null, false, changed, false)).birthday());
+        assertEquals(null, service().updateStudent(2L,
+            new UpdateStudentRequest("Birthday student", "Grade 8", "English", "", "", null, false, null, true)).birthday());
+    }
+
+    @Test
+    void rejectsFutureBirthdaysButAllowsMissingAndCurrentDates() {
+        try (var factory = jakarta.validation.Validation.buildDefaultValidatorFactory()) {
+            var validator = factory.getValidator();
+            var future = new com.teacherfeedback.api.dto.TeacherFeedbackDtos.CreateStudentRequest(
+                "Student", "Grade 8", "English", "", "", null, LocalDate.now().plusDays(1));
+            org.junit.jupiter.api.Assertions.assertFalse(validator.validate(future).isEmpty());
+            var today = new com.teacherfeedback.api.dto.TeacherFeedbackDtos.CreateStudentRequest(
+                "Student", "Grade 8", "English", "", "", null, LocalDate.now());
+            org.junit.jupiter.api.Assertions.assertTrue(validator.validate(today).isEmpty());
+            org.junit.jupiter.api.Assertions.assertTrue(validator.validate(new UpdateStudentRequest(
+                "Student", "Grade 8", "English", "")).isEmpty());
+        }
+    }
+
+    @Test
     void batchesStudentListMetadataAndKeepsActualLessonCount() {
         var students = java.util.stream.LongStream.rangeClosed(1, 20).mapToObj(id -> {
             var student = new Student(7L, "Student " + id, "Grade 8", "English", "");

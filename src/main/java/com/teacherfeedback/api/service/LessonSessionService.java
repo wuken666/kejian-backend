@@ -37,6 +37,7 @@ import static org.springframework.http.HttpStatus.NOT_FOUND;
 public class LessonSessionService {
     private static final Logger log = LoggerFactory.getLogger(LessonSessionService.class);
     private static final int MAX_SYNCHRONOUS_DIALOGUE_SEGMENTS = 12;
+    private static final int MAX_RECORDING_SECONDS = 2 * 60 * 60;
     private static final Duration RECORDING_OWNER_LEASE = Duration.ofMinutes(5);
     private static final int AUDIO_COMPLETION_TOLERANCE_SECONDS = 15;
     private static final List<LessonSessionStatus> RESUMABLE_STATUSES = List.of(
@@ -119,6 +120,7 @@ public class LessonSessionService {
         }
         ensureRecordingOwnerIfProvided(session, ownerToken);
         session.reportClientCapturedSeconds(capturedSeconds);
+        requireRecordingCapacity(sessionId, 0);
         session.resume();
         return toResponse(session);
     }
@@ -154,6 +156,7 @@ public class LessonSessionService {
             throw new ResponseStatusException(BAD_REQUEST, "已结束的课堂不能继续接收录音片段");
         }
 
+        requireRecordingCapacity(sessionId, request.durationSeconds());
         int sequenceNumber = nextAvailableSequenceNumber(sessionId, request.sequenceNumber());
         LessonSessionSegment segment = new LessonSessionSegment(
             session,
@@ -195,6 +198,7 @@ public class LessonSessionService {
 
         // 分片只暂存到本节课完成，供课后统一进行说话人分离。
         // 先保存音频和空转写，再调用 ASR，避免识别服务异常导致录音整体丢失。
+        requireRecordingCapacity(sessionId, request.durationSeconds());
         audioStorage.store(sessionId, request.clientSegmentId(), audio);
         int sequenceNumber = nextAvailableSequenceNumber(sessionId, request.sequenceNumber());
         LessonSessionSegment segment = new LessonSessionSegment(
@@ -458,6 +462,14 @@ public class LessonSessionService {
             candidate++;
         }
         return candidate;
+    }
+
+    private void requireRecordingCapacity(Long sessionId, int incomingSeconds) {
+        long savedSeconds = lessonSessionSegmentRepository.findByLessonSessionIdOrderBySequenceNumberAsc(sessionId)
+            .stream().mapToLong(LessonSessionSegment::getDurationSeconds).sum();
+        // Allow the final upload chunk to finish after the client auto-pauses.
+        if (incomingSeconds == 0 ? savedSeconds >= MAX_RECORDING_SECONDS : savedSeconds + incomingSeconds > MAX_RECORDING_SECONDS + 30)
+            throw new ResponseStatusException(BAD_REQUEST, "本节录音已达2小时上限，请结束整理后开始新课，已有录音已保留");
     }
 
     private LessonSessionResponse toResponse(LessonSession session) {

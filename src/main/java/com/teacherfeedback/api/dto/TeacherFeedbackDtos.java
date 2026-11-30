@@ -26,8 +26,12 @@ public final class TeacherFeedbackDtos {
         @NotBlank @Size(max = 30) String subject,
         @Size(max = 255) String learningGoal,
         @Size(max = 255) String address,
-        @DecimalMin("0") @DecimalMax("999999.99") @Digits(integer = 6, fraction = 2) BigDecimal lessonFee
+        @DecimalMin("0") @DecimalMax("999999.99") @Digits(integer = 6, fraction = 2) BigDecimal lessonFee,
+        @PastOrPresent LocalDate birthday
     ) {
+        public CreateStudentRequest(String name, String grade, String subject, String learningGoal, String address, BigDecimal lessonFee) {
+            this(name, grade, subject, learningGoal, address, lessonFee, null);
+        }
         public CreateStudentRequest(String name, String grade, String subject, String learningGoal, String address) {
             this(name, grade, subject, learningGoal, address, null);
         }
@@ -43,8 +47,13 @@ public final class TeacherFeedbackDtos {
         @Size(max = 255) String learningGoal,
         @Size(max = 255) String address,
         @DecimalMin("0") @DecimalMax("999999.99") @Digits(integer = 6, fraction = 2) BigDecimal lessonFee,
-        Boolean clearLessonFee
+        Boolean clearLessonFee,
+        @PastOrPresent LocalDate birthday,
+        Boolean clearBirthday
     ) {
+        public UpdateStudentRequest(String name, String grade, String subject, String learningGoal, String address, BigDecimal lessonFee, Boolean clearLessonFee) {
+            this(name, grade, subject, learningGoal, address, lessonFee, clearLessonFee, null, false);
+        }
         public UpdateStudentRequest(String name, String grade, String subject, String learningGoal, String address, BigDecimal lessonFee) {
             this(name, grade, subject, learningGoal, address, lessonFee, false);
         }
@@ -203,7 +212,8 @@ public final class TeacherFeedbackDtos {
         BigDecimal lessonFee,
         LocalDateTime latestFeedbackRevision,
         boolean latestFeedbackNeedsUpdate,
-        long lessonCount
+        long lessonCount,
+        LocalDate birthday
     ) {
     }
 

@@ -76,6 +76,7 @@ public class StudentService {
         );
         student.setAddress(request.address());
         student.setLessonFee(request.lessonFee());
+        student.setBirthday(request.birthday());
         return toResponse(studentRepository.save(student));
     }
 
@@ -91,6 +92,8 @@ public class StudentService {
         if (request.address() != null) student.setAddress(request.address());
         if (Boolean.TRUE.equals(request.clearLessonFee())) student.setLessonFee(null);
         else if (request.lessonFee() != null) student.setLessonFee(request.lessonFee());
+        if (Boolean.TRUE.equals(request.clearBirthday())) student.setBirthday(null);
+        else if (request.birthday() != null) student.setBirthday(request.birthday());
         return toResponse(student);
     }
 
@@ -151,7 +154,8 @@ public class StudentService {
             student.getLessonFee(),
             revision,
             needsUpdate,
-            lessonCount
+            lessonCount,
+            student.getBirthday()
         );
     }
 }

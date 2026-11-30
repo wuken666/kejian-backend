@@ -40,6 +40,8 @@ public class Student {
     @Column(name = "lesson_fee", precision = 8, scale = 2)
     private BigDecimal lessonFee;
 
+    private LocalDate birthday;
+
     @Column(nullable = false)
     private boolean graduated;
 
@@ -104,6 +106,11 @@ public class Student {
         this.updatedAt = LocalDateTime.now();
     }
 
+    public void setBirthday(LocalDate birthday) {
+        this.birthday = birthday;
+        this.updatedAt = LocalDateTime.now();
+    }
+
     public void refreshLastLessonDate(LocalDate latestLessonDate) {
         this.lastLessonDate = latestLessonDate;
         this.updatedAt = LocalDateTime.now();
@@ -121,6 +128,7 @@ public class Student {
     public String getLearningGoal() { return learningGoal; }
     public String getAddress() { return address; }
     public BigDecimal getLessonFee() { return lessonFee; }
+    public LocalDate getBirthday() { return birthday; }
     public boolean isGraduated() { return graduated; }
     public String getStatus() { return status; }
     public LocalDate getLastLessonDate() { return lastLessonDate; }
