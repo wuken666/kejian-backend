@@ -67,6 +67,27 @@ class ModelProviderFallbackTests {
         assertEquals(List.of("primary-model"), requestedModels);
     }
 
+    @Test
+    void appliesConciseVocabularyAndFinalHomeworkRulesToBothGenerationStages() throws Exception {
+        DeepSeekLessonStructuringClient client = startClient("");
+        String source = "复习旅行主题词汇和常用搭配，今天的作业是背诵U3指定词表，下次课检查。";
+        client.structure(student(), source, List.of(), preferences());
+        String structureMessages = objectMapper.writeValueAsString(requestedBodies.getFirst().get("messages"));
+        assertTrue(structureMessages.contains("合计最多 3 个"));
+        assertTrue(structureMessages.contains("课后作业必须是最后一个段落"));
+        feedbackResponse = true;
+        var lesson = new com.teacherfeedback.api.model.LessonRecord(student(), "旅行主题", 60, source, "",
+            "背诵U3指定词表，下次课检查。", java.time.LocalDate.of(2026, 11, 30));
+        for (String length : List.of("brief", "standard", "detailed")) {
+            client.generateFeedback(student(), lesson, List.of(), new FeedbackPreferences("professional", length));
+            String messages = objectMapper.writeValueAsString(requestedBodies.getLast().get("messages"));
+            assertTrue(messages.contains("词汇和短语例子合计最多 3 个"));
+            assertTrue(messages.contains("课后作业必须是最后一个段落"));
+            assertTrue(messages.contains("作业范围不受举例数量限制"));
+            assertTrue(messages.contains("背诵U3指定词表，下次课检查。"));
+        }
+    }
+
     // 主模型被限流时允许切换到同一提供方下的兜底模型。
     @Test
     void includesExplicitSpokenHomeworkRulesAndSourceInModelRequest() throws Exception {

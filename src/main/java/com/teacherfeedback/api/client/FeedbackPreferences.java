@@ -51,6 +51,8 @@ public record FeedbackPreferences(String tone, String length) {
             - 语气：%s
             - 篇幅：%s
             偏好只影响表达方式，不得因此增删、推断或夸大课堂事实。
+            所有篇幅都应归纳词汇主题和用法，不堆砌词表；词汇和短语例子合计最多 3 个，老师明确要求逐项保留的清单和作业范围除外。
+            作业统一放在正文最后，课后作业之后不再添加任何段落；作业内容及其单元、页码、题号和截止时间不得因篇幅限制而省略。
             %s
             """.formatted(TONE_PROMPTS.get(tone), LENGTH_PROMPTS.get(length), summaryRule).strip();
     }
